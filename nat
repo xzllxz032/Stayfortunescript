@@ -1,0 +1,388 @@
+local ScreenGui = Instance.new("ScreenGui")
+local MainFrame = Instance.new("Frame")
+local Title = Instance.new("TextLabel")
+local ZombieBtn = Instance.new("TextButton")
+local CoinBtn = Instance.new("TextButton")
+local LepreBtn = Instance.new("TextButton")
+local AntiAfkBtn = Instance.new("TextButton")
+local ServerHopBtn = Instance.new("TextButton") -- Yangi Server Hop tugmasi
+local EventStatusLabel = Instance.new("TextLabel")
+
+local UIListLayout = Instance.new("UIListLayout")
+local UIPadding = Instance.new("UIPadding")
+
+-- GUI Sozlamalari (Tugma sig'ishi uchun o'lcham 315 gacha kattalashtirildi)
+ScreenGui.Name = "nathubGui"
+ScreenGui.Parent = game.CoreGui or game.Players.LocalPlayer:WaitForChild("PlayerGui")
+ScreenGui.ResetOnSpawn = false
+
+MainFrame.Name = "MainFrame"
+MainFrame.Parent = ScreenGui
+MainFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+MainFrame.Position = UDim2.new(0.1, 0, 0.2, 0)
+MainFrame.Size = UDim2.new(0, 220, 0, 315) -- Balandlik oshirildi
+MainFrame.Active = true
+MainFrame.Draggable = true
+
+local function roundCorners(obj)
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 8)
+    corner.Parent = obj
+end
+
+roundCorners(MainFrame)
+
+Title.Name = "Title"
+Title.Parent = MainFrame
+Title.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+Title.Size = UDim2.new(1, 0, 0, 35)
+Title.Font = Enum.Font.SourceSansBold
+Title.Text = "nathub v29"
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.TextSize = 22.000
+roundCorners(Title)
+
+local ButtonContainer = Instance.new("Frame")
+ButtonContainer.Parent = MainFrame
+ButtonContainer.BackgroundTransparency = 1
+ButtonContainer.Position = UDim2.new(0, 0, 0, 40)
+ButtonContainer.Size = UDim2.new(1, 0, 1, -40)
+
+UIListLayout.Parent = ButtonContainer
+UIListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+UIListLayout.Padding = UDim.new(0, 6)
+
+UIPadding.Parent = ButtonContainer
+UIPadding.PaddingLeft = UDim.new(0, 10)
+UIPadding.PaddingRight = UDim.new(0, 10)
+
+local function createButton(name, text, color)
+    local btn = Instance.new("TextButton")
+    btn.Name = name
+    btn.Parent = ButtonContainer
+    btn.BackgroundColor3 = color
+    btn.Size = UDim2.new(1, 0, 0, 32)
+    btn.Font = Enum.Font.SourceSansBold
+    btn.Text = text
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.TextSize = 15.000
+    roundCorners(btn)
+    return btn
+end
+
+ZombieBtn = createButton("ZombieBtn", "Autofarm Zombie: OFF", Color3.fromRGB(180, 50, 50))
+CoinBtn = createButton("CoinBtn", "Autofarm Coin: OFF", Color3.fromRGB(200, 160, 0))
+LepreBtn = createButton("LepreBtn", "Autofarm Lepre: OFF", Color3.fromRGB(0, 150, 200))
+AntiAfkBtn = createButton("AntiAfkBtn", "Anti AFK / Kick: OFF", Color3.fromRGB(130, 50, 180))
+ServerHopBtn = createButton("ServerHopBtn", "Server Hop", Color3.fromRGB(50, 150, 50)) -- Yashil rangli tugma
+
+EventStatusLabel.Name = "EventStatusLabel"
+EventStatusLabel.Parent = ButtonContainer
+EventStatusLabel.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+EventStatusLabel.Size = UDim2.new(1, 0, 0, 32)
+EventStatusLabel.Font = Enum.Font.SourceSansItalic
+EventStatusLabel.Text = "Active Events: Checking..."
+EventStatusLabel.TextColor3 = Color3.fromRGB(0, 255, 150)
+EventStatusLabel.TextSize = 13.000
+roundCorners(EventStatusLabel)
+
+local VirtualUser = game:GetService("VirtualUser")
+local TweenService = game:GetService("TweenService")
+local TeleportService = game:GetService("TeleportService") -- Server Hop uchun zarur
+local HttpService = game:GetService("HttpService")         -- Server Hop uchun zarur
+local Camera = workspace.CurrentCamera
+
+local antiAfkEnabled = false
+
+--- ========================================================
+--- SEAT DESTROYER TIZIMI
+--- ========================================================
+local function removeSeats(object)
+    if object:IsA("Seat") or object:IsA("VehicleSeat") then
+        object:Destroy()
+    end
+end
+
+for _, obj in pairs(workspace:GetDescendants()) do
+    removeSeats(obj)
+end
+workspace.DescendantAdded:Connect(removeSeats)
+
+--- ========================================================
+--- ANTI-KICK BYPASS HOOK
+--- ========================================================
+local oldNamecall
+oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+    local method = getnamecallmethod()
+    if string.lower(method) == "kick" then return nil end
+    return oldNamecall(self, ...)
+end)
+
+game:GetService("Players").LocalPlayer.Idled:Connect(function()
+    if antiAfkEnabled then
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton2(Vector2.new())
+    end
+end)
+
+local function tpTo(targetCFrame)
+    local player = game.Players.LocalPlayer
+    local character = player.Character
+    if not character then return end
+    local rootPart = character:FindFirstChild("HumanoidRootPart")
+    if not rootPart then return end
+    rootPart.CFrame = targetCFrame
+end
+
+local TWEEN_SPEED = 350 
+local function coinTweenBypass(targetCFrame, targetObject)
+    local player = game.Players.LocalPlayer
+    local character = player.Character
+    if not character then return end
+    local rootPart = character:FindFirstChild("HumanoidRootPart")
+    local humanoid = character:FindFirstChildWhichIsA("Humanoid")
+    if not rootPart or not humanoid then return end
+    
+    local distance = (rootPart.Position - targetCFrame.Position).Magnitude
+    
+    if distance < 12 then
+        rootPart.CFrame = targetCFrame
+    else
+        humanoid.Jump = true
+        local duration = distance / TWEEN_SPEED
+        local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Linear)
+        local tween = TweenService:Create(rootPart, tweenInfo, {CFrame = targetCFrame})
+        
+        local connection
+        connection = game:GetService("RunService").Heartbeat:Connect(function()
+            if not targetObject or not targetObject.Parent or tween.PlaybackState == Enum.PlaybackState.Completed then
+                tween:Cancel()
+                connection:Disconnect()
+            end
+        end)
+        
+        rootPart.Velocity = Vector3.new(0, 0, 0)
+        tween:Play()
+        tween.Completed:Wait()
+        if connection.Connected then connection:Disconnect() end
+        if humanoid then humanoid.Jump = true end
+    end
+end
+
+-- WEAPON EQUIP & CLICK FIX FUNKSIYASI
+local function attackZombie(targetPart)
+    local player = game.Players.LocalPlayer
+    local character = player.Character
+    if not character or not targetPart then return end
+    
+    local humanoid = character:FindFirstChildWhichIsA("Humanoid")
+    if not humanoid then return end
+    
+    -- 1. Qurolni qo'liga olishni tekshirish
+    local tool = character:FindFirstChildWhichIsA("Tool")
+    if not tool then
+        local backpackTool = player.Backpack:FindFirstChildWhichIsA("Tool")
+        if backpackTool then
+            humanoid:EquipTool(backpackTool)
+            tool = backpackTool
+            task.wait(0.02)
+        end
+    end
+    
+    if tool then
+        -- 2. Kamerani zombining aynan o'sha qismiga qaratish (Aim)
+        Camera.CFrame = CFrame.new(Camera.CFrame.Position, targetPart.Position)
+        
+        -- 3. Qurolni faollashtirish
+        tool:Activate()
+        
+        -- 4. To'g'ridan-to'g'ri qurol bilan zombining ustiga click jo'natish
+        local screenPos, onScreen = Camera:WorldToScreenPoint(targetPart.Position)
+        if onScreen then
+            VirtualUser:ClickButton1(Vector2.new(screenPos.X, screenPos.Y), Camera.CFrame)
+            VirtualUser:Button1Down(Vector2.new(screenPos.X, screenPos.Y), Camera.CFrame)
+            task.wait(0.01)
+            VirtualUser:Button1Up(Vector2.new(screenPos.X, screenPos.Y), Camera.CFrame)
+        else
+            VirtualUser:ClickButton1(Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2), Camera.CFrame)
+        end
+    end
+end
+
+local function getClosestCoin()
+    local player = game.Players.LocalPlayer
+    local character = player.Character
+    if not character then return nil end
+    local rootPart = character:FindFirstChild("HumanoidRootPart")
+    if not rootPart then return nil end
+    
+    local closestCoin = nil
+    local shortestDistance = math.huge
+    
+    for _, object in pairs(workspace:GetChildren()) do
+        if object.Name == "ServerCoinRainCoin" or object.Name == "ServerMeteorRewardCoin" then
+            local part = object:FindFirstChildWhichIsA("BasePart") or object
+            if part and part:IsA("BasePart") then
+                local distance = (rootPart.Position - part.Position).Magnitude
+                if distance < shortestDistance then
+                    shortestDistance = distance
+                    closestCoin = object
+                end
+            end
+        end
+    end
+    return closestCoin
+end
+
+--- ========================================================
+--- EVENT TRACKER TIZIMI
+--- ========================================================
+task.spawn(function()
+    while true do
+        local activeEvents = {}
+        if workspace:FindFirstChild("EventZombie") then table.insert(activeEvents, "Zombies 🧟") end
+        if workspace:FindFirstChild("ServerCoinRainCoin") or workspace:FindFirstChild("ServerMeteorRewardCoin") then table.insert(activeEvents, "Coins 🪙") end
+        if workspace:FindFirstChild("EventLeprechaun") then table.insert(activeEvents, "Leprechauns 🍀") end
+        
+        if #activeEvents > 0 then
+            EventStatusLabel.Text = "Active: " .. table.concat(activeEvents, ", ")
+            EventStatusLabel.TextColor3 = Color3.fromRGB(0, 255, 150)
+        else
+            EventStatusLabel.Text = "Active Events: None"
+            EventStatusLabel.TextColor3 = Color3.fromRGB(170, 170, 170)
+        end
+        task.wait(1)
+    end
+end)
+
+--- ========================================================
+--- SERVER HOP FUNKSIYASI
+--- ========================================================
+local function serverHop()
+    ServerHopBtn.Text = "Hopping..."
+    local success = pcall(function()
+        local servers = HttpService:JSONDecode(game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100"))
+        for _, server in pairs(servers.data) do
+            if server.playing < server.maxPlayers and server.id ~= game.JobId then
+                TeleportService:TeleportToPlaceInstance(game.PlaceId, server.id, game.Players.LocalPlayer)
+                break
+            end
+        end
+    end)
+    if not success then
+        ServerHopBtn.Text = "Hop Failed, Retrying..."
+        task.wait(1)
+        TeleportService:Teleport(game.PlaceId, game.Players.LocalPlayer)
+    end
+end
+
+ServerHopBtn.MouseButton1Click:Connect(serverHop)
+
+--- ========================================================
+--- AUTOFARMS
+--- ========================================================
+local zombieFarm = false
+local coinFarm = false
+local lepreFarm = false
+
+-- ZOMBIE FARM (EQUIP & CLICK EDITION)
+ZombieBtn.MouseButton1Click:Connect(function()
+    zombieFarm = not zombieFarm
+    ZombieBtn.Text = zombieFarm and "Autofarm Zombie: ON" or "Autofarm Zombie: OFF"
+    ZombieBtn.BackgroundColor3 = zombieFarm and Color3.fromRGB(0, 180, 50) or Color3.fromRGB(180, 50, 50)
+    if zombieFarm then
+        task.spawn(function()
+            while zombieFarm do
+                local targetFound = false
+                for _, object in pairs(workspace:GetChildren()) do
+                    if not zombieFarm then break end
+                    if object.Name == "EventZombie" then
+                        local targetPart = object:FindFirstChild("HumanoidRootPart") or object:FindFirstChildWhichIsA("BasePart") or object
+                        if targetPart and targetPart:IsA("BasePart") then
+                            targetFound = true
+                            
+                            while object and object.Parent == workspace and zombieFarm do
+                                tpTo(targetPart.CFrame * CFrame.new(0, 1, 2.5))
+                                attackZombie(targetPart)
+                                task.wait(0.04)
+                            end
+                        end
+                    end
+                end
+                if not targetFound then task.wait(0.1) end
+                task.wait(0.01)
+            end
+        end)
+    end
+end)
+
+-- ULTRA FAST SMART COIN FARM
+CoinBtn.MouseButton1Click:Connect(function()
+    coinFarm = not coinFarm
+    CoinBtn.Text = coinFarm and "Autofarm Coin: ON" or "Autofarm Coin: OFF"
+    CoinBtn.BackgroundColor3 = coinFarm and Color3.fromRGB(0, 180, 50) or Color3.fromRGB(200, 160, 0)
+    if coinFarm then
+        task.spawn(function()
+            while coinFarm do
+                local targetCoin = getClosestCoin()
+                
+                if targetCoin and targetCoin.Parent == workspace then
+                    local targetPart = targetCoin:FindFirstChildWhichIsA("BasePart") or targetCoin
+                    if targetPart and targetPart:IsA("BasePart") then
+                        coinTweenBypass(targetPart.CFrame, targetCoin)
+                        
+                        if targetCoin.Parent == workspace then
+                            task.wait(0.01)
+                        end
+                    end
+                else
+                    task.wait(0.1)
+                end
+                task.wait(0.005)
+            end
+        end)
+    end
+end)
+
+-- LEPRECHAUN FARM
+LepreBtn.MouseButton1Click:Connect(function()
+    lepreFarm = not lepreFarm
+    LepreBtn.Text = lepreFarm and "Autofarm Lepre: ON" or "Autofarm Lepre: OFF"
+    LepreBtn.BackgroundColor3 = lepreFarm and Color3.fromRGB(0, 180, 50) or Color3.fromRGB(0, 150, 200)
+    if lepreFarm then
+        task.spawn(function()
+            while lepreFarm do
+                local targetFound = false
+                for _, object in pairs(workspace:GetChildren()) do
+                    if not lepreFarm then break end
+                    if object.Name == "EventLeprechaun" then
+                        local targetPart = object:FindFirstChildWhichIsA("BasePart") or object
+                        local clickDetector = object:FindFirstChildWhichIsA("ClickDetector", true)
+                        if targetPart and targetPart:IsA("BasePart") then
+                            targetFound = true
+                            tpTo(targetPart.CFrame + Vector3.new(0, 2, 0))
+                            task.wait(0.2)
+                            if clickDetector then fireclickdetector(clickDetector) end
+                        end
+                    end
+                end
+                if not targetFound then task.wait(0.5) end
+                task.wait(0.05)
+            end
+        end)
+    end
+end)
+
+AntiAfkBtn.MouseButton1Click:Connect(function()
+    antiAfkEnabled = not antiAfkEnabled
+    AntiAfkBtn.Text = antiAfkEnabled and "Anti AFK / Kick: ON" or "Anti AFK / Kick: OFF"
+    AntiAfkBtn.BackgroundColor3 = antiAfkEnabled and Color3.fromRGB(0, 180, 50) or Color3.fromRGB(130, 50, 180)
+end)
+
+-- Auto-start
+task.defer(function()
+    if not zombieFarm then ZombieBtn:Activate() end
+    if not coinFarm then CoinBtn:Activate() end
+    if not lepreFarm then LepreBtn:Activate() end
+    if not antiAfkEnabled then AntiAfkBtn:Activate() end
+end)
